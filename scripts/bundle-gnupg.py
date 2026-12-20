@@ -1,95 +1,82 @@
 #!/usr/bin/env python3
-"""Copy GnuPG and its non-system Mach-O dependencies into one architecture directory."""
-
-import argparse
+"""Bundle checksum-pinned Apple silicon macOS 15 bottles, even on a newer build host."""
+import hashlib
+import io
 import json
 from pathlib import Path
 import platform
-import shutil
+import re
 import subprocess
+import sys
+import tarfile
+from urllib.request import Request, urlopen
+
+HELPERS = {"bin/gpg", "bin/gpg-agent", "bin/gpgconf"}
+LOCK = Path(__file__).with_name("gnupg-bottles.json")
 
 
-def dependencies(binary: Path) -> list[str]:
-    output = subprocess.check_output(["otool", "-L", str(binary)], text=True)
-    return [line.strip().split(" (", 1)[0] for line in output.splitlines()[1:]]
+def bottle(name, digest):
+    url = f"https://ghcr.io/v2/homebrew/core/{name}/blobs/sha256:{digest}"
+    # Homebrew's anonymous access token for public bottles.
+    with urlopen(Request(url, headers={"Authorization": "Bearer QQ=="}), timeout=90) as response:
+        data = response.read()
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise ValueError(f"Unexpected bottle checksum for {name}")
+    return tarfile.open(fileobj=io.BytesIO(data), mode="r:gz")
 
 
-def formula_version(source: Path) -> tuple[str, str]:
-    parts = source.resolve().parts
-    if "Cellar" not in parts:
-        raise SystemExit(f"Cannot identify Homebrew source for {source}")
-    index = parts.index("Cellar")
-    return parts[index + 1], parts[index + 2]
+def copy_member(archive, name, destination):
+    member = archive.getmember(name)
+    if member.issym() and Path(member.linkname).name == member.linkname:
+        member = archive.getmember(str(Path(name).with_name(member.linkname)))
+    if not member.isfile():
+        raise ValueError(f"Expected a regular file for {name}")
+    with archive.extractfile(member) as source:
+        destination.write_bytes(source.read())
+    destination.chmod(0o755)
 
 
-def copy_binaries(source_bin: Path, bin_dir: Path) -> list[Path]:
-    copied = []
-    for name in ("gpg", "gpg-agent", "gpgconf"):
-        source = source_bin / name
-        if not source.is_file():
-            raise SystemExit(f"Missing GnuPG helper: {source}")
-        target = bin_dir / name
-        shutil.copy2(source, target)
-        copied.append(target)
-    return copied
-
-
-def relocate_dependencies(binary: Path, bin_dir: Path, lib_dir: Path,
-                          formulas: dict[str, str]) -> list[Path]:
-    discovered = []
-    for dependency in dependencies(binary):
-        if dependency.startswith(("/usr/lib/", "/System/Library/")):
-            continue
-        if not dependency.startswith("/"):
-            raise SystemExit(f"Unresolved dependency in {binary}: {dependency}")
-        source = Path(dependency).resolve()
-        if not source.is_file():
-            raise SystemExit(f"Missing dependency: {dependency}")
-        formula, version = formula_version(source)
-        formulas[formula] = version
-        target = lib_dir / source.name
-        if not target.exists():
-            shutil.copy2(source, target)
-            discovered.append(target)
-        relative = "../lib/" if binary.parent == bin_dir else ""
-        subprocess.check_call(["install_name_tool", "-change", dependency,
-                               f"@loader_path/{relative}{target.name}", str(binary)])
-    if binary.parent == lib_dir:
-        subprocess.check_call(["install_name_tool", "-id",
-                               f"@rpath/{binary.name}", str(binary)])
-    return discovered
-
-
-def copy_runtime(destination: Path, source_bin: Path) -> None:
-    bin_dir = destination / "bin"
-    lib_dir = destination / "lib"
-    bin_dir.mkdir(parents=True, exist_ok=True)
-    lib_dir.mkdir(parents=True, exist_ok=True)
-    pending = copy_binaries(source_bin, bin_dir)
-    formulas = dict(formula_version(source_bin / name) for name in ("gpg", "gpg-agent", "gpgconf"))
-
-    seen = set()
+def bundle(root):
+    lock = json.loads(LOCK.read_text())
+    (root / "bin").mkdir(parents=True)
+    (root / "lib").mkdir()
+    pending = [("gnupg", path) for path in sorted(HELPERS)]
+    copied = {}
+    archives = {}
     while pending:
-        binary = pending.pop()
-        if binary in seen:
+        formula, relative = pending.pop()
+        target = root / relative
+        if target in copied:
+            if copied[target] != formula:
+                raise ValueError(f"Ambiguous dependency {relative}")
             continue
-        seen.add(binary)
-        pending.extend(relocate_dependencies(binary, bin_dir, lib_dir, formulas))
-
-    for binary in seen:
-        subprocess.check_call(["codesign", "--force", "--sign", "-", str(binary)],
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    (destination / "manifest.json").write_text(json.dumps(formulas, sort_keys=True, indent=2) + "\n")
-    print(f"Bundled {len(seen)} GnuPG binaries and libraries in {destination}")
+        if formula not in archives:
+            archives[formula] = bottle(formula, lock[formula]["sha256"])
+        copy_member(archives[formula], f"{formula}/{lock[formula]['version']}/{relative}", target)
+        copied[target] = formula
+        deps = subprocess.check_output(["otool", "-L", target], text=True).splitlines()[1:]
+        if target.parent == root / "lib":
+            subprocess.run(["install_name_tool", "-id", f"@rpath/{target.name}", target], check=True)
+            deps = deps[1:]  # A dylib's first entry is its own install name.
+        for line in deps:
+            dep = line.strip().split(" (", 1)[0]
+            if dep.startswith(("/usr/lib/", "/System/Library/")):
+                continue
+            match = re.fullmatch(r"(?:@@HOMEBREW_PREFIX@@|/opt/homebrew)/opt/([\w.-]+)/lib/([\w.+-]+\.dylib)", dep)
+            if not match:
+                raise ValueError(f"Unexpected dependency {dep}")
+            package, filename = match.groups()
+            pending.append((package, "lib/" + filename))
+            local = "../lib/" if target.parent == root / "bin" else ""
+            subprocess.run(["install_name_tool", "-change", dep, f"@loader_path/{local}{filename}", target], check=True)
+        subprocess.run(["codesign", "--force", "--sign", "-", target], check=True)
+    if set(archives) != set(lock):
+        raise ValueError("Runtime dependency inventory differs from the bottle lock")
+    versions = {name: data["version"] for name, data in lock.items()}
+    (root / "manifest.json").write_text(json.dumps(versions, sort_keys=True, indent=2) + "\n")
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("destination", type=Path)
-    parser.add_argument("--gpg-bin", type=Path,
-                        default=Path(shutil.which("gpg") or "/opt/homebrew/bin/gpg").parent)
-    args = parser.parse_args()
-    architecture = platform.machine()
-    if architecture not in ("arm64", "x86_64"):
-        raise SystemExit(f"Unsupported architecture: {architecture}")
-    copy_runtime(args.destination / architecture, args.gpg_bin)
+    if platform.machine() != "arm64" or len(sys.argv) != 2:
+        raise SystemExit("Run on Apple silicon with one output directory")
+    bundle(Path(sys.argv[1]) / "arm64")

@@ -4,7 +4,6 @@ root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 configuration=${CONFIGURATION:-release}
 signing_identity=${NANO_GPG_SIGNING_IDENTITY:-}
 provisioning_profile=${NANO_GPG_PROVISIONING_PROFILE:-}
-universal=${NANO_GPG_UNIVERSAL:-0}
 distribution=${NANO_GPG_DISTRIBUTION:-developer-id}
 runtime_root=${NANO_GPG_RUNTIME_ROOT:-}
 case "$distribution" in
@@ -18,17 +17,9 @@ if [ -z "$signing_identity" ] || [ "$signing_identity" = "-" ] || [ ! -f "$provi
   exit 1
 fi
 cd "$root"
-if [ "$universal" = "1" ]; then
-  if [ "$configuration" != "release" ]; then
-    echo "Universal application builds require CONFIGURATION=release." >&2
-    exit 1
-  fi
-  swift build --configuration release --arch arm64 --arch x86_64 "$@" >&2
-  binary_dir=$(swift build --show-bin-path --configuration release --arch arm64 --arch x86_64)
-else
-  swift build --configuration "$configuration" "$@" >&2
-  binary_dir=$(swift build --show-bin-path --configuration "$configuration")
-fi
+test "$(uname -m)" = arm64 || { echo "Apple silicon required." >&2; exit 1; }
+swift build --configuration "$configuration" --arch arm64 "$@" >&2
+binary_dir=$(swift build --show-bin-path --configuration "$configuration" --arch arm64)
 app="$root/.build/Nano GPG.app"
 python3 - "$app" "$root/.build" <<'PY'
 from pathlib import Path
@@ -48,20 +39,12 @@ cp "$root/Resources/NanoGPG.icns" "$app/Contents/Resources/NanoGPG.icns"
 cp "$provisioning_profile" "$app/Contents/embedded.provisionprofile"
 if [ -n "$runtime_root" ]; then
   mkdir -p "$app/Contents/Helpers/GnuPG"
-  ditto "$runtime_root" "$app/Contents/Helpers/GnuPG"
+  ditto "$runtime_root/arm64" "$app/Contents/Helpers/GnuPG/arm64"
 else
   python3 "$root/scripts/bundle-gnupg.py" "$app/Contents/Helpers/GnuPG"
 fi
-for architecture in arm64 x86_64; do
-  manifest="$app/Contents/Helpers/GnuPG/$architecture/manifest.json"
-  if [ -f "$manifest" ]; then
-    mv "$manifest" "$app/Contents/Resources/GnuPG-$architecture-manifest.json"
-  fi
-done
-if [ "$universal" = "1" ]; then
-  test -x "$app/Contents/Helpers/GnuPG/arm64/bin/gpg"
-  test -x "$app/Contents/Helpers/GnuPG/x86_64/bin/gpg"
-fi
+test -x "$app/Contents/Helpers/GnuPG/arm64/bin/gpg"
+mv "$app/Contents/Helpers/GnuPG/arm64/manifest.json" "$app/Contents/Resources/GnuPG-arm64-manifest.json"
 if [ "$distribution" = "app-store" ]; then
   app_entitlements="$root/Resources/NanoGPGAppStore.entitlements"
   helper_entitlements="$root/Resources/NanoGPGHelper.entitlements"

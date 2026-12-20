@@ -1,6 +1,6 @@
 # Direct distribution of Nano GPG
 
-The direct-download build is a signed universal Mac app inside a notarized disk image.
+The direct-download build is a signed Apple silicon Mac app inside a notarized disk image.
 The candidate requires macOS 15 or later because of the deployment targets of the bundled
 GnuPG tools and libraries. A Homebrew installation is only needed when building the runtimes.
 The signed app carries its own copies and a set of third-party notices.
@@ -15,6 +15,14 @@ preflight. Inspect all files, scan the export and its metadata, build it from sc
 check public workflows before creating a new root commit with a public-safe author address.
 Never expose the private repository. Use the ordinary public PR flow for subsequent changes.
 
+## Update GnuPG
+
+Use the arm64_sequoia bottles from the Homebrew formula API, even on newer build
+hosts. Record each formula version including any nonzero revision and the SHA-256
+of that bottle in scripts/gnupg-bottles.json. Review dependency changes, refresh
+the lock when formulas change, and verify the corresponding sources before signing.
+A missing dependency, mismatched digest or incompatible deployment target blocks release.
+
 ## Prepare a release
 
 1. Use a reviewed PR to increment both versions in `Resources/Info.plist`. Run
@@ -28,12 +36,11 @@ Never expose the private repository. Use the ordinary public PR flow for subsequ
    checkouts using `scripts/compare-release-inputs.sh /path/to/public/checkout`.
    Record both commit IDs. Resolve any differences before signing.
 3. Run the private **Release** workflow on main with the exact version, without a v.
-   It uses the SHA returned by Morpheus preflight. The macOS 15 and Intel runners build
-   and test separate GnuPG runtimes. Each collects sources, recipes and patches matching
-   its installed versions. The signing job uses a temporary keychain and an existing
+   It uses the SHA returned by Morpheus preflight. The private Apple silicon runner builds
+   and tests a single arm64 runtime. It collects matching sources, recipes and patches. The signing job uses a temporary keychain and an existing
    Developer ID profile. The Keychain access group and bundle identity must stay
    compatible with existing installations.
-4. Require a green run including both install jobs. The workflow stages a **draft**.
+4. Require a green run including the independent install job. The workflow stages a **draft**.
    Never promote a draft from a failed run. Verify the draft's exact four files against
    the known digests. Keep the matching sources ZIP and its checksum with the DMG and
    its checksum. The MIT license covers this project's code. Upstream components
@@ -45,7 +52,7 @@ Never expose the private repository. Use the ordinary public PR flow for subsequ
 
 ## Acceptance and publication
 
-Separately, install via Finder with quarantine intact on clean Apple silicon and Intel
+Separately, install via Finder with quarantine intact on clean Apple silicon
 accounts without GnuPG or development tools. Launch the copy from Applications. Test
 offline key creation, backup export and reimport, recipient import, encryption and decryption,
 wrong-passphrase rejection, relaunch, explicit executable selection and reset.

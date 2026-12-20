@@ -25,11 +25,7 @@ public final class GPGService {
     public static let executablePreference = "gpgExecutable"
     public static let executableBookmarkPreference = "gpgExecutableBookmark"
     public static let homeBookmarkPreference = "gpgHomeBookmark"
-    #if arch(arm64)
     public static let bundledGPGPath = "Contents/Helpers/GnuPG/arm64/bin/gpg"
-    #else
-    public static let bundledGPGPath = "Contents/Helpers/GnuPG/x86_64/bin/gpg"
-    #endif
 
     public init() {}
 

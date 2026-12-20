@@ -74,10 +74,18 @@ def main():
     args = parser.parse_args()
     contents = args.app / "Contents"
     info = plistlib.loads((contents / "Info.plist").read_bytes())
-    for arch in ("arm64", "x86_64"):
-        check_runtime(contents / "Helpers/GnuPG", arch, info["LSMinimumSystemVersion"])
-        check_sources(args.app, args.sources, arch)
-        print(f"{arch}: runtime, deployment target and source inventory verified")
+    verify_architecture(contents, args.sources)
+    check_runtime(contents / "Helpers/GnuPG", "arm64", info["LSMinimumSystemVersion"])
+    check_sources(args.app, args.sources, "arm64")
+    print("arm64: runtime, deployment target and source inventory verified")
+
+
+def verify_architecture(contents, sources):
+    if output("lipo", "-archs", contents / "MacOS/NanoGPG") != "arm64":
+        raise ValueError("Expected an arm64-only app")
+    for root in (contents / "Helpers/GnuPG", sources):
+        if {child.name for child in root.iterdir()} != {"arm64"}:
+            raise ValueError("Expected only the arm64 directory")
 
 
 if __name__ == "__main__":

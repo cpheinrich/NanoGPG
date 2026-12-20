@@ -1,10 +1,10 @@
 # Nano GPG
 
-A small native macOS utility for encrypting and decrypting short OpenPGP messages with GnuPG. The signed app includes GnuPG for Apple Silicon and Intel; Homebrew is not required to use it.
+A small native macOS utility for encrypting and decrypting short OpenPGP messages with GnuPG. The signed app includes GnuPG for Apple silicon. Homebrew is not required to use it.
 
 ## Install
 
-On macOS 15 or later, open the disk image from [GitHub Releases](https://github.com/cpheinrich/NanoGPG/releases), drag Nano GPG into Applications, eject the image and open the installed app. Both Apple silicon and Intel are supported.
+On a Mac with Apple silicon and macOS 15 or later, open the disk image from [GitHub Releases](https://github.com/cpheinrich/NanoGPG/releases), drag Nano GPG into Applications, eject the image and open the installed app.
 
 ## Use
 
@@ -27,7 +27,7 @@ swift test
 swift build
 ```
 
-`swift build` checks compilation but does not make a runnable app. The test suite uses disposable GnuPG keyrings for encryption and key-management checks. CI installs GnuPG and checks the relocatable bundled runtime. The bundle script copies GnuPG and its linked non-system libraries into the app and rewrites their library paths. Release builds include both Apple Silicon and Intel runtimes.
+`swift build` checks compilation but does not make a runnable app. The test suite uses disposable GnuPG keyrings for encryption and key-management checks. CI installs GnuPG and checks the relocatable bundled runtime. The bundle script downloads the Apple silicon macOS 15 Homebrew packages pinned in scripts/gnupg-bottles.json, checks their SHA-256 digests and rewrites library paths to stay inside the app.
 
 See [direct distribution](docs/direct-distribution.md) for signing, notarization, runtime checks and matching third-party source archives. To build a runnable app locally, set `NANO_GPG_SIGNING_IDENTITY` and `NANO_GPG_PROVISIONING_PROFILE` to a compatible Developer ID identity and profile and run `./scripts/build-app.sh`. Other teams need their own bundle identifier, entitlements and Keychain access group. Use disposable keys when testing.
 

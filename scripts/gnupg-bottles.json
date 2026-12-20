@@ -1,0 +1,30 @@
+{
+  "gettext": {
+    "sha256": "98a116d35792ccd730360ffc8c0d8fc5799b2282b96bb7696192c573f064a331",
+    "version": "1.0"
+  },
+  "gnupg": {
+    "sha256": "c3dab418882cd4ab135ac1b6f8eab866844da8402cd6308a629fe3556ab3fd10",
+    "version": "2.5.24_2"
+  },
+  "libassuan": {
+    "sha256": "1430611fe9f337d6a7568a12321f125c567ca8d4d2bdcd7ff0717bdcd82a32dc",
+    "version": "3.0.2"
+  },
+  "libgcrypt": {
+    "sha256": "452b70db44ac1f61bd517b583229a67d63c7c594ce272be6f728734a5d964ed4",
+    "version": "1.12.5"
+  },
+  "libgpg-error": {
+    "sha256": "dc88aad34dac8736ba30a0b223f331b2f4e4ab362a2face97a3e6bcbc48f9312",
+    "version": "1.62"
+  },
+  "npth": {
+    "sha256": "7836af0109be87ab2b8155b533cd33508eb3b738190031c8ca2e2b94df6f5c2b",
+    "version": "1.8"
+  },
+  "readline": {
+    "sha256": "461763fa21c050a59e5bbceedf67dcacf24e4aa4604490d73f0c9fa0f40e7fe5",
+    "version": "8.3.6"
+  }
+}

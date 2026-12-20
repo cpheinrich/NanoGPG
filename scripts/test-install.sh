@@ -26,6 +26,8 @@ mounted=false
 codesign --verify --deep --strict -R='anchor apple generic and identifier "com.cpheinrich.SimpleGPG" and certificate leaf[subject.OU] = "D495224G8R"' "$app"
 xcrun stapler validate "$app"
 spctl --assess --type execute -vv "$app"
-runtime="$app/Contents/Helpers/GnuPG/$(uname -m)"
+test "$(uname -m)" = arm64
+test "$(lipo -archs "$app/Contents/MacOS/NanoGPG")" = arm64
+runtime="$app/Contents/Helpers/GnuPG/arm64"
 env -i HOME="$work/empty" PATH=/usr/bin:/bin TMPDIR=/private/tmp \
   /usr/bin/python3 "$(dirname "$0")/test-bundled-gnupg.py" "$runtime"

@@ -2,6 +2,7 @@ import runpy
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch, MagicMock
 
 verify = runpy.run_path(str(Path(__file__).with_name("verify-runtime.py")))
 
@@ -37,6 +38,32 @@ class RuntimeTests(unittest.TestCase):
                      "@loader_path/../../outside", "@rpath/libtest.dylib"):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 self.check(name)
+
+    def test_only_arm64_app_helpers_and_sources(self):
+        contents = self.directory / "Contents"
+        runtime = contents / "Helpers/GnuPG"
+        sources = self.directory / "sources"
+        for root in (runtime, sources):
+            (root / "arm64").mkdir(parents=True)
+        check = verify["verify_architecture"]
+        with patch.dict(check.__globals__, output=lambda *args: "arm64 x86_64"):
+            with self.assertRaisesRegex(ValueError, "arm64-only app"):
+                check(contents, sources)
+        with patch.dict(check.__globals__, output=lambda *args: "arm64"):
+            check(contents, sources)
+            for root in (runtime, sources):
+                (root / "extra").mkdir()
+                with self.assertRaisesRegex(ValueError, "only the arm64"):
+                    check(contents, sources)
+                (root / "extra").rmdir()
+
+    def test_bottle_must_match_locked_digest_before_unpack(self):
+        fetch = runpy.run_path(str(Path(__file__).with_name("bundle-gnupg.py")))["bottle"]
+        response = MagicMock()
+        response.return_value.__enter__.return_value.read.return_value = b"bad archive"
+        with patch.dict(fetch.__globals__, urlopen=response):
+            with self.assertRaisesRegex(ValueError, "checksum"):
+                fetch("gnupg", "0" * 64)
 
     def test_manifest_mismatch(self):
         resources = self.directory / "Contents/Resources"

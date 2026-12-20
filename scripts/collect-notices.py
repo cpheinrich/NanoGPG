@@ -26,17 +26,16 @@ def collect(archive, destination):
 
 def main(root, output):
     output.mkdir()
-    for arch in ("arm64", "x86_64"):
-        archives = sorted((root / arch / "source").iterdir())
-        if not archives:
-            raise ValueError(f"No source archives for {arch}")
-        for archive in archives:
-            collect(archive, output / arch / archive.name.split("--")[-1])
+    archives = sorted((root / "arm64/source").iterdir())
+    if not archives:
+        raise ValueError("No source archives for arm64")
+    for archive in archives:
+        collect(archive, output / "arm64" / archive.name.split("--")[-1])
     (output / "README.md").write_text(
         "# Bundled GnuPG and libraries\n\n"
         "The MIT license covers Nano GPG's own code. These components retain their upstream "
         "licenses. Their library paths were changed so they can run from the app bundle. "
-        "The matching source archives, Homebrew formulas and patches for each architecture "
+        "The matching source archives, Homebrew formulas and patches for Apple silicon "
         "are in the sources ZIP beside this disk image on GitHub Releases.\n"
     )
 
