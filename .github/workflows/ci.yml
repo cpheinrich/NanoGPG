@@ -1,0 +1,48 @@
+name: CI
+
+# Delegates to the Morpheus reusable workflows, so improving CI for every
+# project is one commit there rather than a change in every repository.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+
+jobs:
+  swift:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Check tracked files
+        run: ./scripts/check-no-sensitive-files.sh
+      - name: Test standalone runtime checks
+        run: |
+          python3 scripts/test-verify-runtime.py
+          ./scripts/test-release-tools.sh
+      - name: Test private-to-public export
+        if: hashFiles('.github/test-public-export.py') != ''
+        run: python3 .github/test-public-export.py
+      - name: Install GnuPG
+        run: brew install gnupg
+      - name: Check bundled GnuPG runtime
+        run: |
+          set -euo pipefail
+          python3 scripts/bundle-gnupg.py "$RUNNER_TEMP/gnupg"
+          python3 scripts/test-bundled-gnupg.py "$RUNNER_TEMP/gnupg/$(uname -m)"
+      - name: Test
+        run: swift test
+
+  pm:
+    uses: morpheus-enterprises/morpheus-workflows/.github/workflows/pm-check.yml@main
+
+  pr:
+    # An unreviewed draft waits (required check unreported) instead of failing;
+    # see the note in pr-check.yml. Keep this on the caller job, not inside.
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'agent-reviewed') || contains(github.event.pull_request.labels.*.name, 'manager-reviewed') }}
+    # The check reads the live pull request through the job token, and a
+    # called workflow can only narrow what its caller grants.
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: morpheus-enterprises/morpheus-workflows/.github/workflows/pr-check.yml@main

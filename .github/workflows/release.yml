@@ -1,0 +1,9 @@
+name: Release Preflight
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
+  preflight:
+    uses: morpheus-enterprises/morpheus-workflows/.github/workflows/release-preflight.yml@main
