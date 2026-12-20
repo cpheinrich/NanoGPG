@@ -1,0 +1,11 @@
+{
+  "name": "Nano GPG",
+  "prefix": "SG",
+  "kind": "personal",
+  "context": {
+    "handle": "cpheinrich"
+  },
+  "review": {
+    "required": true
+  }
+}

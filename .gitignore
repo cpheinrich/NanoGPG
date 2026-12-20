@@ -1,0 +1,43 @@
+
+
+# Morpheus
+local/
+.env
+.env.local
+.obsidian/
+/.build/
+/dist/
+*.app/
+*.asc
+*.gpg
+*.pgp
+*.db
+*.sqlite
+*.sqlite-*
+*.enc
+*.key
+*.pem
+*.p12
+*.dmg
+*.zip
+*.txt
+
+# Editor-pasted images, which land at the repo root or in the folder that
+# happens to be open. A 448 KB screenshot reached a public repository that way.
+#
+# Scoped to the root rather than `*.png` on purpose: a brand session produces
+# moodboards, mockups and logo exports, and a scaffold that quietly ignores the
+# design work is worse than one that occasionally lets a screenshot through.
+/*.png
+/*.jpg
+/*.jpeg
+local/**/*.png
+
+# Raw reference material and heavyweight generated concept media are local
+# exploration input, not the final asset library. Keep each folder's README
+# visible, but retain the selected board's provenance in hq/brand/moodboards.md
+# and approved delivery art in imagery.json.
+hq/brand/moodboard/*
+!hq/brand/moodboard/README.md
+hq/brand/research/assets/*
+!hq/brand/research/assets/README.md
