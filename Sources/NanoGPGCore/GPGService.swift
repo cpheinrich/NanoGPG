@@ -27,10 +27,14 @@ public final class GPGService {
     public static let homeBookmarkPreference = "gpgHomeBookmark"
     public static let bundledGPGPath = "Contents/Helpers/GnuPG/arm64/bin/gpg"
 
+    private var trialHome: URL?
+    private var trialExecutable: URL?
+
     public init() {}
 
     public var executable: URL {
         #if !APP_STORE
+        if let trialExecutable { return trialExecutable }
         if let bookmarked = Self.bookmarkedURL(for: Self.executableBookmarkPreference) { return bookmarked }
         // Older versions silently saved a Homebrew path without a user-selected bookmark.
         if UserDefaults.standard.data(forKey: Self.executableBookmarkPreference) != nil,
@@ -55,8 +59,26 @@ public final class GPGService {
         UserDefaults.standard.set(url.path, forKey: executablePreference)
     }
 
-    public static func chooseHome(_ url: URL) throws {
+    // Probe the requested pair before changing either saved preference.
+    public static func openHome(_ url: URL, executable: URL? = nil) throws -> [(fingerprint: String, label: String)] {
+        let probe = GPGService()
+        probe.trialHome = url
+        #if !APP_STORE
+        probe.trialExecutable = executable
+        if let executable, Keyring.installedGPG(paths: [executable.path]) == nil {
+            throw GPGError.failed("Choose an installation of GnuPG that includes keyboxd.")
+        }
+        #endif
+        let keys = try probe.secretKeys()
+        try chooseHome(url, executable: executable)
+        return keys
+    }
+
+    public static func chooseHome(_ url: URL, executable: URL? = nil) throws {
         let bookmark = try ResourceBookmark.make(for: url)
+        #if !APP_STORE
+        if let executable { try chooseExecutable(executable) }
+        #endif
         UserDefaults.standard.set(bookmark, forKey: homeBookmarkPreference)
     }
 
@@ -302,8 +324,11 @@ public final class GPGService {
         guard (input?.count ?? 0) <= 1_000_000 else {
             throw GPGError.failed("Messages larger than 1 MB are not supported.")
         }
-        let scopedExecutable = Self.bookmarkedURL(for: Self.executableBookmarkPreference)
-        let scopedHome = Self.bookmarkedURL(for: Self.homeBookmarkPreference)
+        let scopedExecutable = trialExecutable ?? Self.bookmarkedURL(for: Self.executableBookmarkPreference)
+        let scopedHome = trialHome ?? Self.bookmarkedURL(for: Self.homeBookmarkPreference)
+        if scopedHome == nil && UserDefaults.standard.data(forKey: Self.homeBookmarkPreference) != nil {
+            throw GPGError.failed("The saved keyring is unavailable. Choose its folder again.")
+        }
         let executableAccess = scopedExecutable?.startAccessingSecurityScopedResource() ?? false
         let homeAccess = scopedHome?.startAccessingSecurityScopedResource() ?? false
         defer {
@@ -326,6 +351,10 @@ public final class GPGService {
         } else if let scopedHome {
             process.environment = ProcessInfo.processInfo.environment.merging(["GNUPGHOME": scopedHome.path]) { _, new in new }
         }
+        // Stable diagnostics across system languages, including keyboxd lock timeouts.
+        var environment = process.environment ?? ProcessInfo.processInfo.environment
+        environment["LC_MESSAGES"] = "C"
+        process.environment = environment
         process.arguments = command
         let stdin = Pipe(), stdout = Pipe(), stderr = Pipe()
         process.standardInput = stdin
@@ -351,6 +380,9 @@ public final class GPGService {
         group.wait()
         guard process.terminationStatus == 0 else {
             let reason = String(decoding: errors, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            let home = environment["GNUPGHOME"].map { URL(fileURLWithPath: $0) }
+                ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".gnupg")
+            if let help = Keyring.lockHelp(reason, home: home) { throw GPGError.failed(help) }
             throw GPGError.failed(reason.isEmpty ? "GnuPG exited with status \(process.terminationStatus)." : String(reason.prefix(600)))
         }
         if let requiredStatus,
