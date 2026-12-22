@@ -33,6 +33,21 @@ public enum Keyring {
         }
     }
 
+    #if !APP_STORE
+    public static func installedGPG(paths: [String] = ["/opt/homebrew/bin/gpg", "/usr/local/bin/gpg"]) -> URL? {
+        for path in paths {
+            let binary = URL(fileURLWithPath: path)
+            let prefix = binary.resolvingSymlinksInPath().deletingLastPathComponent().deletingLastPathComponent()
+            let helper = prefix.appendingPathComponent("libexec/keyboxd")
+            if [binary, helper].allSatisfy({ FileManager.default.isExecutableFile(atPath: $0.path) &&
+                (try? $0.resolvingSymlinksInPath().resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true }) {
+                return binary
+            }
+        }
+        return nil
+    }
+    #endif
+
     public static func selection(_ fingerprints: [String], preferred: String) -> String {
         if fingerprints.contains(preferred) { return preferred }
         return fingerprints.count == 1 ? fingerprints[0] : ""

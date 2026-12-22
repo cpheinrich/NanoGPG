@@ -27,10 +27,14 @@ public final class GPGService {
     public static let homeBookmarkPreference = "gpgHomeBookmark"
     public static let bundledGPGPath = "Contents/Helpers/GnuPG/arm64/bin/gpg"
 
+    private var trialHome: URL?
+    private var trialExecutable: URL?
+
     public init() {}
 
     public var executable: URL {
         #if !APP_STORE
+        if let trialExecutable { return trialExecutable }
         if let bookmarked = Self.bookmarkedURL(for: Self.executableBookmarkPreference) { return bookmarked }
         // Older versions silently saved a Homebrew path without a user-selected bookmark.
         if UserDefaults.standard.data(forKey: Self.executableBookmarkPreference) != nil,
@@ -53,6 +57,21 @@ public final class GPGService {
         let bookmark = try ResourceBookmark.make(for: url)
         UserDefaults.standard.set(bookmark, forKey: executableBookmarkPreference)
         UserDefaults.standard.set(url.path, forKey: executablePreference)
+    }
+
+    // Probe the requested pair before changing either saved preference.
+    public static func openHome(_ url: URL, executable: URL? = nil) throws -> [(fingerprint: String, label: String)] {
+        let probe = GPGService()
+        probe.trialHome = url
+        #if !APP_STORE
+        probe.trialExecutable = executable
+        if let executable, Keyring.installedGPG(paths: [executable.path]) == nil {
+            throw GPGError.failed("Choose an installation of GnuPG that includes keyboxd.")
+        }
+        #endif
+        let keys = try probe.secretKeys()
+        try chooseHome(url, executable: executable)
+        return keys
     }
 
     public static func chooseHome(_ url: URL, executable: URL? = nil) throws {
@@ -305,8 +324,8 @@ public final class GPGService {
         guard (input?.count ?? 0) <= 1_000_000 else {
             throw GPGError.failed("Messages larger than 1 MB are not supported.")
         }
-        let scopedExecutable = Self.bookmarkedURL(for: Self.executableBookmarkPreference)
-        let scopedHome = Self.bookmarkedURL(for: Self.homeBookmarkPreference)
+        let scopedExecutable = trialExecutable ?? Self.bookmarkedURL(for: Self.executableBookmarkPreference)
+        let scopedHome = trialHome ?? Self.bookmarkedURL(for: Self.homeBookmarkPreference)
         if scopedHome == nil && UserDefaults.standard.data(forKey: Self.homeBookmarkPreference) != nil {
             throw GPGError.failed("The saved keyring is unavailable. Choose its folder again.")
         }

@@ -14,6 +14,7 @@ struct OnboardingView: View {
     @State private var path = ""
     @State private var loading = true
     @State private var failure: String?
+    @State private var pending: (home: URL, binary: URL?)?
     @State private var candidate: URL?
     @State private var suggestion: (home: URL, binary: URL)?
 
@@ -111,17 +112,24 @@ struct OnboardingView: View {
         failure = nil
         candidate = nil
         suggestion = nil
+        let requested = pending
         Task {
             do {
-                keys = try await Task.detached { try GPGService().secretKeys() }.value
+                keys = try await Task.detached {
+                    if let requested {
+                        return try GPGService.openHome(requested.home, executable: requested.binary)
+                    }
+                    return try GPGService().secretKeys()
+                }.value
+                pending = nil
                 selectedKey = Keyring.selection(keys.map(\.fingerprint), preferred: model.vault.ownFingerprint)
             } catch { failure = error.localizedDescription }
             #if !APP_STORE
             let home = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".gnupg")
-            if model.gpg.usesBundledGPG, UserDefaults.standard.data(forKey: GPGService.homeBookmarkPreference) == nil,
+            if failure == nil, model.gpg.usesBundledGPG, UserDefaults.standard.data(forKey: GPGService.homeBookmarkPreference) == nil,
                Keyring.looksLikeHome(home) {
                 candidate = home
-                if keys.isEmpty, failure == nil, Keyring.needsKeyboxd(home), let binary = installedGPG {
+                if keys.isEmpty, failure == nil, Keyring.needsKeyboxd(home), let binary = Keyring.installedGPG() {
                     suggestion = (home, binary)
                 }
             }
@@ -130,14 +138,6 @@ struct OnboardingView: View {
             loading = false
         }
     }
-
-    #if !APP_STORE
-    private var installedGPG: URL? {
-        ["/opt/homebrew/bin/gpg", "/usr/local/bin/gpg"]
-            .first { FileManager.default.isExecutableFile(atPath: $0) }
-            .map { URL(fileURLWithPath: $0) }
-    }
-    #endif
 
     private func browse() {
         let panel = NSOpenPanel()
@@ -167,7 +167,7 @@ struct OnboardingView: View {
             }
             #if !APP_STORE
             if model.gpg.usesBundledGPG && Keyring.needsKeyboxd(url) {
-                guard let binary = installedGPG else {
+                guard let binary = Keyring.installedGPG() else {
                     throw GPGError.failed("This folder needs GnuPG with keyboxd. Choose a compatible GPG in Settings or import an exported backup.")
                 }
                 suggestion = (url, binary)
@@ -179,9 +179,7 @@ struct OnboardingView: View {
     }
 
     private func connect(_ home: URL, executable: URL? = nil) {
-        do {
-            try GPGService.chooseHome(home, executable: executable)
-            refreshKeys()
-        } catch { model.error = error.localizedDescription }
+        pending = (home, executable)
+        refreshKeys()
     }
 }

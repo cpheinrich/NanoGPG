@@ -52,4 +52,29 @@ final class KeyringTests: XCTestCase {
         XCTAssertTrue(try diagnosis(0, host).contains("busy"))
         XCTAssertNil(Keyring.lockHelp("gpg: No secret key", home: home))
     }
+
+    #if !APP_STORE
+    func testCompatibleRuntimeAndFailedProbe() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        func fixture(_ path: String) throws -> URL {
+            let file = root.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("#!/bin/sh\nexit 1\n".utf8).write(to: file)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: file.path)
+            return file
+        }
+        let old = try fixture("old/bin/gpg")
+        let current = try fixture("current/bin/gpg")
+        let paths = [old.path, current.path]
+        XCTAssertNil(Keyring.installedGPG(paths: paths))
+        _ = try fixture("current/libexec/keyboxd")
+        XCTAssertEqual(Keyring.installedGPG(paths: paths), current)
+        let preferences = [GPGService.homeBookmarkPreference, GPGService.executablePreference,
+                           GPGService.executableBookmarkPreference]
+        let before = preferences.map { UserDefaults.standard.object(forKey: $0) as? NSObject }
+        XCTAssertThrowsError(try GPGService.openHome(root, executable: current))
+        XCTAssertEqual(before, preferences.map { UserDefaults.standard.object(forKey: $0) as? NSObject })
+    }
+    #endif
 }
