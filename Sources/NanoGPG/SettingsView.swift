@@ -139,7 +139,11 @@ struct SettingsView: View {
 
     private func refreshKeys() {
         do { secretKeys = try model.gpg.secretKeys() }
-        catch { model.error = error.localizedDescription }
+        catch {
+            secretKeys = []
+            selectedKey = ""
+            model.error = error.localizedDescription
+        }
     }
 
     private func loadIdentity() {
@@ -247,6 +251,7 @@ struct SettingsView: View {
 
     private func chooseGPG() {
         let panel = NSOpenPanel()
+        panel.showsHiddenFiles = true
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
@@ -265,6 +270,7 @@ struct SettingsView: View {
 
     private func chooseGPGHome() {
         let panel = NSOpenPanel()
+        panel.showsHiddenFiles = true
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
@@ -279,6 +285,7 @@ struct SettingsView: View {
 
     private func importKeyFile() {
         let panel = NSOpenPanel()
+        panel.showsHiddenFiles = true
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false

@@ -18,8 +18,8 @@ final class AppModel: ObservableObject {
         do {
             vault = try store.load()
             if !vault.ownFingerprint.isEmpty,
-               (try? gpg.secretKeys().contains(where: { $0.fingerprint == vault.ownFingerprint })) == true,
-               UserDefaults.standard.object(forKey: "onboardingCompleted") == nil {
+               UserDefaults.standard.object(forKey: "onboardingCompleted") == nil,
+               (try? gpg.secretKeys().contains(where: { $0.fingerprint == vault.ownFingerprint })) == true {
                 UserDefaults.standard.set(true, forKey: "onboardingCompleted")
             }
         } catch {
