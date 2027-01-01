@@ -11,6 +11,7 @@ struct ContentView: View {
     @ObservedObject var model: AppModel
     @State private var mode: Mode = .encrypt
     @State private var selectedRecipient: UUID?
+    @State private var publicKeyRecipient: Recipient?
     @State private var message = ""
     @State private var encrypted = ""
     @State private var cipherInput = ""
@@ -52,6 +53,9 @@ struct ContentView: View {
         .onChange(of: cipherInput) { _, _ in decrypted = "" }
         .onChange(of: model.vault.ownFingerprint) { _, _ in decrypted = "" }
         .background(Color(nsColor: .windowBackgroundColor))
+        .sheet(item: $publicKeyRecipient) { person in
+            PublicKeySheet(recipient: person)
+        }
         .sheet(isPresented: $showRecipientSheet) {
             RecipientSheet { name, key in model.addRecipient(name: name, publicKey: key) }
         }
@@ -112,6 +116,10 @@ struct ContentView: View {
                         .padding(8)
                         .background(selectedRecipient == person.id ? Color.accentColor.opacity(0.16) : .clear,
                                     in: RoundedRectangle(cornerRadius: 8))
+                        .contentShape(Rectangle())
+                        .contextMenu {
+                            Button("Show Public Key") { publicKeyRecipient = person }
+                        }
                     }
                 }
             }
@@ -160,8 +168,16 @@ struct ContentView: View {
 
     private var encryptPanel: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(recipient.map { "To \($0.name)" } ?? "Choose a recipient on the left")
-                .font(.headline)
+            if let recipient {
+                HStack {
+                    Text("To \(recipient.name)").font(.headline).lineLimit(1)
+                    Spacer()
+                    Button("Show Public Key") { publicKeyRecipient = recipient }
+                        .fixedSize()
+                }
+            } else {
+                Text("Choose a recipient on the left").font(.headline)
+            }
             Text("Message").font(.subheadline.weight(.medium))
             TextEditor(text: $message)
                 .font(.body)
@@ -276,6 +292,36 @@ struct ContentView: View {
                 }
             }
         }
+    }
+}
+
+private struct PublicKeySheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let recipient: Recipient
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Public key for \(recipient.name)").font(.title2.bold()).lineLimit(2)
+            Text("Fingerprint").font(.headline)
+            Text(verbatim: recipient.fingerprint)
+                .font(.system(.body, design: .monospaced))
+                .textSelection(.enabled)
+            ScrollView {
+                Text(verbatim: recipient.publicKey)
+                    .font(.system(.body, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+            }
+            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+            HStack {
+                Spacer()
+                Button("Done") { dismiss() }
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(24)
+        .frame(width: 620, height: 460)
     }
 }
 
