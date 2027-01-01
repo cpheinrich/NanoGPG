@@ -60,6 +60,17 @@ final class AppModel: ObservableObject {
         } catch { self.error = error.localizedDescription; return false }
     }
 
+    func updateKey(for recipient: Recipient, key: String, confirmed: String) throws {
+        guard ready, !busy else { throw GPGError.failed("The vault is unavailable. Try again.") }
+        let next = try vault.replacingKey(for: recipient, with: key, using: gpg)
+        guard next.recipients.first(where: { $0.id == recipient.id })?.fingerprint == confirmed else {
+            throw GPGError.invalidPublicKey
+        }
+        try store.save(next)
+        vault = next
+        status = "Updated public key for \(recipient.name)."
+    }
+
     func removeRecipient(_ id: UUID) {
         var next = vault
         next.recipients.removeAll { $0.id == id }
