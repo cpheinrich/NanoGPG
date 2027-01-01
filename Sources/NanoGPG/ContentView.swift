@@ -48,13 +48,13 @@ struct ContentView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .disabled(!model.ready || model.busy)
-        .onChange(of: selectedRecipient) { _, _ in encrypted = "" }
+        .onChange(of: recipient) { _, _ in encrypted = "" }
         .onChange(of: message) { _, _ in encrypted = "" }
         .onChange(of: cipherInput) { _, _ in decrypted = "" }
         .onChange(of: model.vault.ownFingerprint) { _, _ in decrypted = "" }
         .background(Color(nsColor: .windowBackgroundColor))
         .sheet(item: $publicKeyRecipient) { person in
-            PublicKeySheet(recipient: person)
+            PublicKeySheet(model: model, recipient: person)
         }
         .sheet(isPresented: $showRecipientSheet) {
             RecipientSheet { name, key in model.addRecipient(name: name, publicKey: key) }
@@ -297,31 +297,91 @@ struct ContentView: View {
 
 private struct PublicKeySheet: View {
     @Environment(\.dismiss) private var dismiss
+    let model: AppModel
     let recipient: Recipient
+    @State private var editing = false
+    @State private var draft = ""
+    @State private var failure: String?
+    @State private var replacement = ""
+    @State private var confirming = false
+    @FocusState private var focused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Public key for \(recipient.name)").font(.title2.bold()).lineLimit(2)
-            Text("Fingerprint").font(.headline)
+            HStack {
+                Text("Public key for \(recipient.name)").font(.title2.bold()).lineLimit(2)
+                Spacer()
+                if !editing {
+                    Button("Edit") {
+                        draft = recipient.publicKey
+                        editing = true
+                        focused = true
+                    }
+                }
+            }
+            Text(editing ? "Current fingerprint" : "Fingerprint").font(.headline)
             Text(verbatim: recipient.fingerprint)
                 .font(.system(.body, design: .monospaced))
                 .textSelection(.enabled)
-            ScrollView {
-                Text(verbatim: recipient.publicKey)
-                    .font(.system(.body, design: .monospaced))
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(12)
+            Group {
+                if editing {
+                    TextEditor(text: $draft)
+                        .focused($focused)
+                        .autocorrectionDisabled()
+                        .onChange(of: draft) { failure = nil }
+                        .padding(8)
+                } else {
+                    ScrollView {
+                        Text(verbatim: recipient.publicKey)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(12)
+                    }
+                }
             }
+            .font(.system(.body, design: .monospaced))
             .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+            if let failure {
+                Text(verbatim: failure).foregroundStyle(.red).lineLimit(3)
+            }
             HStack {
                 Spacer()
-                Button("Done") { dismiss() }
+                if editing {
+                    Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                }
+                Button("Done") { finish() }
                     .keyboardShortcut(.defaultAction)
             }
         }
         .padding(24)
         .frame(width: 620, height: 460)
+        .interactiveDismissDisabled(editing && draft != recipient.publicKey)
+        .alert("Replace public key for \(recipient.name)?", isPresented: $confirming) {
+            Button("Cancel", role: .cancel) {}
+            Button("Replace Key", role: .destructive) { save(confirmed: replacement) }
+        } message: {
+            Text("Verify the new fingerprint with the recipient before replacing their key.\n\n\(replacement)")
+        }
+    }
+
+    private func finish() {
+        guard editing, draft != recipient.publicKey else { dismiss(); return }
+        do {
+            let fingerprint = try model.gpg.fingerprint(of: draft)
+            if fingerprint == recipient.fingerprint {
+                save(confirmed: fingerprint)
+            } else {
+                replacement = fingerprint
+                confirming = true
+            }
+        } catch { failure = error.localizedDescription }
+    }
+
+    private func save(confirmed: String) {
+        do {
+            try model.updateKey(for: recipient, key: draft, confirmed: confirmed)
+            dismiss()
+        } catch { failure = error.localizedDescription }
     }
 }
 

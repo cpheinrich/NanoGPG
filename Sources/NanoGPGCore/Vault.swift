@@ -35,6 +35,20 @@ public struct Vault: Codable, Equatable {
     public var ownPublicKey: String = ""
 
     public init() {}
+
+    public func replacingKey(for original: Recipient, with key: String, using gpg: GPGService) throws -> Vault {
+        guard let index = recipients.firstIndex(of: original) else {
+            throw GPGError.failed("This recipient changed. Reopen the public key and try again.")
+        }
+        let fingerprint = try gpg.fingerprint(of: key)
+        guard !recipients.contains(where: { $0.id != original.id && $0.fingerprint == fingerprint }) else {
+            throw GPGError.failed("This key already belongs to another recipient.")
+        }
+        var updated = self
+        updated.recipients[index].publicKey = key
+        updated.recipients[index].fingerprint = fingerprint
+        return updated
+    }
 }
 
 public enum VaultCodec {
